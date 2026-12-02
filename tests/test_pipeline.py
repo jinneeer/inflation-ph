@@ -44,3 +44,20 @@ def test_models_train(con):
     reg, clf = N.fit_models(tr, n_estimators=30)
     out = N.predict(reg, clf, p.head(20))
     assert out["p_breach"].between(0, 1).all()
+
+
+def test_explore_tooltips():
+    from streamlit.testing.v1 import AppTest
+    from src.db import ROOT
+    code = (
+        f"import sys, pandas as pd, streamlit as st\n"
+        f"sys.path.insert(0, {str(ROOT)!r})\n"
+        "st.session_state['qlog'] = []\n"
+        "st.session_state['region'] = 'Philippines'\n"
+        "st.session_state['period'] = (pd.Timestamp('2019-01-01'), pd.Timestamp('2026-10-01'))\n"
+        "from views import explore; explore.render()\n"
+    )
+    at = AppTest.from_string(code, default_timeout=20).run()
+    assert not at.exception, at.exception
+    badges = [el for el in at.markdown if "-badge[" in el.value and el.proto.help]
+    assert len(badges) == 10, f"Expected 10 interpretation tooltips, got {len(badges)}"

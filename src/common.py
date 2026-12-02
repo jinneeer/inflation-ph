@@ -59,6 +59,13 @@ def sql_box(label: str):
         st.code(e["sql"], language="sql")
 
 
+def takeaway_tip(tip: str, label: str = "Simple interpretation"):
+    """Hover tooltip pill carrying a plain-language chart interpretation."""
+    if not tip:
+        return
+    st.badge(label, icon=":material/lightbulb:", color="blue", help=tip)
+
+
 @st.cache_data
 def months() -> list:
     return [pd.Timestamp(m) for m in con().execute("SELECT month_start FROM dim_date ORDER BY 1").df()["month_start"]]
