@@ -44,3 +44,29 @@ def test_models_train(con):
     reg, clf = N.fit_models(tr, n_estimators=30)
     out = N.predict(reg, clf, p.head(20))
     assert out["p_breach"].between(0, 1).all()
+
+
+def test_all_view_tooltips():
+    from streamlit.testing.v1 import AppTest
+    from src.db import ROOT
+    expected = [("simple", 2), ("explore", 10), ("forecast_lab", 2), ("risk", 11), ("errors", 4), ("data_docs", 2)]
+    for mod, count in expected:
+        code = (
+            f"import sys, pandas as pd, streamlit as st\n"
+            f"sys.path.insert(0, {str(ROOT)!r})\n"
+            "st.session_state['qlog'] = []\n"
+            "st.session_state['region'] = 'Philippines'\n"
+            "st.session_state['period'] = (pd.Timestamp('2019-01-01'), pd.Timestamp('2026-10-01'))\n"
+            f"from views import {mod}; {mod}.render()\n"
+        )
+        at = AppTest.from_string(code, default_timeout=30).run()
+        assert not at.exception, f"{mod}: {at.exception}"
+        badges = [el for el in at.markdown if el.value == ":blue-badge[:material/info:]" and el.proto.help]
+        assert len(badges) == count, f"{mod}: expected {count} icon tooltips, got {len(badges)}"
+        assert all("simple" not in el.proto.help.lower() for el in badges), f"{mod}: unexpected 'simple' label"
+        if mod == "simple":
+            base_tip = badges[0].proto.help
+            at.slider(key="s_shock").set_value(10).run()
+            assert not at.exception, at.exception
+            shocked = [el for el in at.markdown if el.value == ":blue-badge[:material/info:]" and el.proto.help]
+            assert shocked[0].proto.help != base_tip and "+10%" in shocked[0].proto.help

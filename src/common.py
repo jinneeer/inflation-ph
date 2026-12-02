@@ -1,6 +1,6 @@
 """Shared helpers: cached data access, SQL logging/latency, colour-blind-safe palette, chart styling."""
 from __future__ import annotations
-import json, textwrap, time
+import html, json, textwrap, time
 import joblib, numpy as np, pandas as pd, plotly.graph_objects as go, streamlit as st
 from src import forecast as F, nowcast as N
 from src.db import ROOT, connect
@@ -57,6 +57,34 @@ def sql_box(label: str):
     e = log[-1]
     with st.expander(f"SQL · {label} · {e['rows']} rows · {e['ms']:.1f} ms"):
         st.code(e["sql"], language="sql")
+
+
+def _card_header(title: str, tip: str, key: str = ""):
+    hdr_key = f"chart_hdr_{key}" if key else None
+    with st.container(key=hdr_key, horizontal=True, horizontal_alignment="distribute", vertical_alignment="top", gap="small"):
+        st.markdown(f'<p class="pc-card-title">{html.escape(title)}</p>', unsafe_allow_html=True)
+        st.markdown(":blue-badge[:material/info:]", help=tip, width="content")
+
+
+def chart_card(fig: go.Figure, title: str, height: int = 380, legend: bool = True, tip: str | None = None,
+               key: str = "", chart_key: str | None = None, **chart_kwargs):
+    """Render a Plotly chart inside a white card with an icon-only header tooltip."""
+    if chart_key:
+        chart_kwargs["key"] = chart_key
+    if not tip:
+        return st.plotly_chart(style(fig, title, height, legend), width="stretch", **chart_kwargs)
+    card_key = f"chart_card_{key}" if key else None
+    with st.container(key=card_key):
+        _card_header(title, tip, key)
+        return st.plotly_chart(style(fig, "", height, legend), width="stretch", **chart_kwargs)
+
+
+def diagram_card(dot: str, title: str, tip: str, key: str = ""):
+    """Render a Graphviz diagram inside a white card with an icon-only header tooltip."""
+    card_key = f"chart_card_{key}" if key else None
+    with st.container(key=card_key):
+        _card_header(title, tip, key)
+        st.graphviz_chart(dot)
 
 
 @st.cache_data
@@ -205,9 +233,28 @@ def inject_css():
         min-width: min(100%, 170px); }
 
     /* cards: metrics, charts, diagrams */
-    [data-testid="stMetric"], [data-testid="stPlotlyChart"], [data-testid="stGraphVizChart"] {
+    [data-testid="stMetric"], [data-testid="stPlotlyChart"], [data-testid="stGraphVizChart"],
+    [class*="st-key-chart_card_"] {
         background: #FFFFFF; border-radius: 16px;   /* ring via box-shadow so the card adds no size and never crops a chart */
         box-shadow: 0 0 0 1px #BAE6FD, 0 1px 2px rgba(8,47,73,.04), 0 6px 20px rgba(8,47,73,.06); }
+    [class*="st-key-chart_card_"] { padding: .85rem 1rem .25rem; }
+    [class*="st-key-chart_card_"] [data-testid="stPlotlyChart"],
+    [class*="st-key-chart_card_"] [data-testid="stGraphVizChart"] {
+        background: transparent; border-radius: 0; box-shadow: none; }
+    [class*="st-key-chart_card_"] [data-testid="stGraphVizChart"] { padding: .25rem 0 .4rem; }
+    [class*="st-key-chart_hdr_"] {
+        display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important;
+        align-items: flex-start !important; justify-content: space-between !important; gap: .5rem !important; }
+    [class*="st-key-chart_hdr_"] > div:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
+    [class*="st-key-chart_hdr_"] > div:last-child { flex: 0 0 auto !important; width: auto !important; }
+    .pc-card-title { margin: 0; font-size: 15px; font-weight: 600; color: #082F49; line-height: 1.3; }
+    [class*="st-key-chart_hdr_"] .stMarkdownBadge {
+        display: inline-flex !important; align-items: center !important; justify-content: center !important;
+        width: 1.75rem; height: 1.75rem; padding: 0 !important; border-radius: 999px !important;
+        line-height: 1 !important; cursor: help; }
+    [class*="st-key-chart_hdr_"] .stMarkdownBadge span {
+        display: inline-flex !important; align-items: center !important; justify-content: center !important;
+        margin: 0 !important; padding: 0 !important; line-height: 1 !important; }
     [data-testid="stMetric"] { padding: 1rem 1.2rem; height: 100%; }
     [data-testid="stGraphVizChart"] { padding: .75rem .9rem; }
     [data-testid="stGraphVizChart"] svg { max-width: 100%; height: auto; }

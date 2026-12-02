@@ -30,6 +30,35 @@ def _outlook(region: str, month: pd.Timestamp):
     return float(r["pred_yoy"]), float(r["p_breach"]), m["reg_mae_model"], "regional machine-learning model"
 
 
+def _tip_trend(region: str, month: pd.Timestamp, yoy: float, out, has_future: bool, grp: str, shock: int, effect: float) -> str:
+    reg, m_lbl = region.split(" (")[0], C.fmt_month(month)
+    zone = "above" if yoy > C.TARGET_HI else "inside" if yoy >= C.TARGET_LO else "below"
+    parts = [f"**Price trajectory:** In **{m_lbl}**, **{reg}** inflation sits **{zone}** the green 2–4% comfort band at **{yoy:+.1f}%**."]
+    if out is not None:
+        nxt, p, miss, _ = out
+        parts.append(f"The orange diamond expects **{nxt:.1f}%** next month with a **±{miss:.1f} pt** typical miss and **{100 * p:.0f}%** chance of topping 4%.")
+        if shock:
+            parts.append(f"The dark star reflects your **{shock:+d}%** **{grp}** scenario, shifting next month by **{effect:+.1f} pts** to **{nxt + effect:.1f}%**.")
+    if has_future:
+        parts.append(f"Dotted gray months after **{m_lbl}** were hidden from that outlook to keep the replay honest.")
+    return " ".join(parts)
+
+
+def _tip_groups(region: str, month: pd.Timestamp, yoy: float, g: pd.DataFrame) -> str:
+    if g.empty:
+        return "**Category breakdown:** Ranks each spending group's yearly price jump against the overall headline rate."
+    reg, m_lbl = region.split(" (")[0], C.fmt_month(month)
+    gg = g.assign(label=g["item_code"].map(C.SHORT).fillna(g["item_name"]), contrib=g["yoy"] * g["weight"] / 100)
+    n_hot = int((gg["yoy"] > yoy).sum())
+    fastest = gg.loc[gg["yoy"].idxmax()]
+    top = gg.loc[gg["contrib"].idxmax()]
+    return (
+        f"**Category pressure:** Compares every spending group in **{reg}** for **{m_lbl}** against the dashed **{yoy:.1f}%** overall line. "
+        f"**{n_hot} of {len(gg)}** groups rose faster than overall in orange-red, led in speed by **{fastest['label']}** at **{fastest['yoy']:+.1f}%** "
+        f"and in household budget weight by **{top['label']}** adding **{top['contrib']:+.2f} pts** from a **{top['weight']:.1f}%** spending share."
+    )
+
+
 def render():
     region, start = st.session_state["region"], st.session_state["period"][0]
     allm = [m for m in C.months() if m >= pd.Timestamp("2019-01-01")]
@@ -95,7 +124,8 @@ def render():
             fig.add_scatter(x=[nm], y=[nxt + effect], mode="markers", name="…with your what-if",
                             marker=dict(size=12, color=C.BLACK, symbol="star"))
     fig.update_yaxes(title="% change vs a year earlier", ticksuffix="%")
-    st.plotly_chart(C.style(fig, "How fast prices have been rising", 360), width="stretch")
+    C.chart_card(fig, "How fast prices have been rising", 360,
+                 tip=_tip_trend(region, month, yoy, out, not fut.empty, grp, shock, effect), key="pc_trend")
     C.sql_box("Headline price series")
 
     # chart 2: what is pushing prices
@@ -105,5 +135,6 @@ def render():
                             customdata=gg["weight"], hovertemplate="%{y}: %{x:+.1f}%<br>Share of spending: %{customdata:.1f}%<extra></extra>"))
     fig2.add_vline(x=yoy, line_dash="dash", line_color=C.BLACK, annotation_text="Overall", annotation_position="top")
     fig2.update_xaxes(title="% change vs a year earlier", ticksuffix="%")
-    st.plotly_chart(C.style(fig2, "What is pushing prices (orange-red = rising faster than overall)", 420, legend=False), width="stretch")
+    C.chart_card(fig2, "What is pushing prices (orange-red = rising faster than overall)", 420, legend=False,
+                 tip=_tip_groups(region, month, yoy, g), key="pc_groups")
     C.sql_box("Price change by group")
