@@ -59,5 +59,6 @@ def test_explore_tooltips():
     )
     at = AppTest.from_string(code, default_timeout=20).run()
     assert not at.exception, at.exception
-    badges = [el for el in at.markdown if "-badge[" in el.value and el.proto.help]
-    assert len(badges) == 10, f"Expected 10 interpretation tooltips, got {len(badges)}"
+    badges = [el for el in at.markdown if "-badge[:material/info:" in el.value and el.proto.help]
+    assert len(badges) == 10, f"Expected 10 icon-only tooltips, got {len(badges)}"
+    assert all("simple" not in el.proto.help.lower() for el in badges)

@@ -1,6 +1,6 @@
 """Shared helpers: cached data access, SQL logging/latency, colour-blind-safe palette, chart styling."""
 from __future__ import annotations
-import json, textwrap, time
+import html, json, textwrap, time
 import joblib, numpy as np, pandas as pd, plotly.graph_objects as go, streamlit as st
 from src import forecast as F, nowcast as N
 from src.db import ROOT, connect
@@ -59,11 +59,18 @@ def sql_box(label: str):
         st.code(e["sql"], language="sql")
 
 
-def takeaway_tip(tip: str, label: str = "Simple interpretation"):
-    """Hover tooltip pill carrying a plain-language chart interpretation."""
+def chart_card(fig: go.Figure, title: str, height: int = 380, legend: bool = True, tip: str | None = None, key: str = ""):
+    """Render a Plotly chart inside a white card with an icon-only header tooltip."""
     if not tip:
+        st.plotly_chart(style(fig, title, height, legend), width="stretch")
         return
-    st.badge(label, icon=":material/lightbulb:", color="blue", help=tip)
+    card_key = f"chart_card_{key}" if key else None
+    hdr_key = f"chart_hdr_{key}" if key else None
+    with st.container(key=card_key):
+        with st.container(key=hdr_key, horizontal=True, horizontal_alignment="distribute", vertical_alignment="top", gap="small"):
+            st.markdown(f'<p class="pc-card-title">{html.escape(title)}</p>', unsafe_allow_html=True)
+            st.badge("", icon=":material/info:", color="blue", help=tip)
+        st.plotly_chart(style(fig, "", height, legend), width="stretch")
 
 
 @st.cache_data
@@ -212,9 +219,23 @@ def inject_css():
         min-width: min(100%, 170px); }
 
     /* cards: metrics, charts, diagrams */
-    [data-testid="stMetric"], [data-testid="stPlotlyChart"], [data-testid="stGraphVizChart"] {
+    [data-testid="stMetric"], [data-testid="stPlotlyChart"], [data-testid="stGraphVizChart"],
+    [class*="st-key-chart_card_"] {
         background: #FFFFFF; border-radius: 16px;   /* ring via box-shadow so the card adds no size and never crops a chart */
         box-shadow: 0 0 0 1px #BAE6FD, 0 1px 2px rgba(8,47,73,.04), 0 6px 20px rgba(8,47,73,.06); }
+    [class*="st-key-chart_card_"] { padding: .85rem 1rem .25rem; }
+    [class*="st-key-chart_card_"] [data-testid="stPlotlyChart"] {
+        background: transparent; border-radius: 0; box-shadow: none; }
+    [class*="st-key-chart_hdr_"] {
+        display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important;
+        align-items: flex-start !important; justify-content: space-between !important; gap: .5rem !important; }
+    [class*="st-key-chart_hdr_"] > div:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
+    [class*="st-key-chart_hdr_"] > div:last-child { flex: 0 0 auto !important; width: auto !important; }
+    .pc-card-title { margin: 0; font-size: 15px; font-weight: 600; color: #082F49; line-height: 1.3; }
+    [class*="st-key-chart_hdr_"] .stMarkdownBadge {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 1.65rem; height: 1.65rem; padding: 0 !important; border-radius: 999px !important; cursor: help; }
+    [class*="st-key-chart_hdr_"] .stMarkdownBadge > span { margin: 0 !important; }
     [data-testid="stMetric"] { padding: 1rem 1.2rem; height: 100%; }
     [data-testid="stGraphVizChart"] { padding: .75rem .9rem; }
     [data-testid="stGraphVizChart"] svg { max-width: 100%; height: auto; }
