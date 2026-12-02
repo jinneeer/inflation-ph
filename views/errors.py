@@ -21,8 +21,16 @@ def render():
                                hovertemplate="%{customdata[0]} · %{customdata[1]}<br>Actual %{x:.1f}% · Predicted %{y:.1f}%<br>Miss %{customdata[2]:+.2f} pts<extra></extra>"))
     fig.add_scatter(x=[lo, hi], y=[lo, hi], mode="lines", line=dict(color="#888", dash="dot"), hoverinfo="skip", showlegend=False)
     fig.update_xaxes(title="What inflation actually was next month (%)", range=[lo, hi]); fig.update_yaxes(title="What the model predicted (%)", range=[lo, hi])
-    ev = st.plotly_chart(C.style(fig, f"Predicted vs actual · {len(s)} region-months · typical miss {s['abs_err'].mean():.2f} pts", 470, legend=False),
-                         width="stretch", on_select="rerun", selection_mode=("points", "box", "lasso"), key="err_scatter")
+    worst = s.loc[s["abs_err"].idxmax()]
+    sc_tip = (
+        f"**Error audit:** Dots on the dotted diagonal are perfect forecasts; dots below under-predicted sudden surges while dots above over-predicted. "
+        f"Across **{len(s)}** unseen region-months, typical error is **{s['abs_err'].mean():.2f} pts**, peaking in **{worst['region_short']}** "
+        f"for **{C.fmt_month(worst['month_start'])}** at **{worst['pred_yoy']:.1f}%** predicted vs **{worst['target_yoy']:.1f}%** actual. "
+        f"Click or lasso any dots to cross-filter the three views below."
+    )
+    ev = C.chart_card(fig, f"Predicted vs actual · {len(s)} region-months · typical miss {s['abs_err'].mean():.2f} pts", 470,
+                      legend=False, tip=sc_tip, key="err_main", chart_key="err_scatter",
+                      on_select="rerun", selection_mode=("points", "box", "lasso"))
     C.sql_box("Out-of-sample region-months")
     idx = [p["point_index"] for p in (ev.selection.get("points", []) if ev and getattr(ev, "selection", None) else []) if p.get("point_index") is not None and p["point_index"] < len(s)]
     if not idx:
@@ -35,15 +43,24 @@ def render():
     a, b, c = st.columns(3)
     cnt = sel.groupby("region_short").size().sort_values()
     fig = go.Figure(go.Bar(x=cnt.values, y=cnt.index, orientation="h", marker_color=C.VERMIL, hovertemplate="%{y}: %{x} selected<extra></extra>"))
-    a.plotly_chart(C.style(fig, "Which regions?", 380, legend=False), width="stretch")
+    reg_tip = (
+        f"**Affected regions:** Counts how often each region appears among your **{len(sel)}** selected error points. "
+        f"**{cnt.index[-1]}** appears most with **{int(cnt.values[-1])}** selected miss{'es' if cnt.values[-1] != 1 else ''}."
+    )
+    with a:
+        C.chart_card(fig, "Which regions?", 380, legend=False, tip=reg_tip, key="err_reg")
     full = C.scored(); keys = set(zip(sel["region_name"], sel["month_start"]))
     rows = full[[(r, m) in keys for r, m in zip(full["region_name"], full["month_start"])]]
     imp = rows[[f"shap_{f}" for f in N.FEATURES]].abs().mean(); imp.index = [N.LABELS[f[5:]] for f in imp.index]; imp = imp.sort_values().tail(8)
     fig = go.Figure(go.Bar(x=imp.values, y=imp.index, orientation="h", marker_color=C.BLUE, hovertemplate="%{y}: %{x:.2f} pts<extra></extra>"))
-    b.plotly_chart(C.style(fig, "What drove those predictions?", 380, legend=False), width="stretch")
+    drv_tip = (
+        f"**Error drivers:** Ranks which input signals pushed the model's prediction most across your **{len(sel)}** selected misses. "
+        f"**{imp.index[-1]}** had the largest average push at **{imp.values[-1]:.2f} pts**."
+    )
+    with b:
+        C.chart_card(fig, "What drove those predictions?", 380, legend=False, tip=drv_tip, key="err_drv")
     reg_pick = list(dict.fromkeys(sel["region_name"]))[:4]
-    tl = C.q("Timeline of selected regions", """SELECT region_short, month_start, yoy_all, pred_yoy, target_yoy FROM nowcast_scored WHERE region_name IN (SELECT unnest(?::VARCHAR[])) AND month_start >= CAST('2024-01-01' AS DATE) ORDER BY 2""", reg_pick) if False else \
-        full[full["region_name"].isin(reg_pick) & (full["month_start"] >= "2024-01-01")]
+    tl = full[full["region_name"].isin(reg_pick) & (full["month_start"] >= "2024-01-01")]
     fig = go.Figure(); C.target_band(fig, False)
     for i, (rg, t) in enumerate(tl.groupby("region_short")):
         col = [C.BLUE, C.ORANGE, C.GREEN, C.PINK][i % 4]
@@ -51,7 +68,13 @@ def render():
     for _, r in sel[sel["region_name"].isin(reg_pick)].iterrows():
         fig.add_scatter(x=[r["month_start"] + pd.DateOffset(months=1)] * 2, y=[r["target_yoy"], r["pred_yoy"]], mode="lines+markers", line=dict(color=C.BLACK, width=3),
                         marker=dict(size=[9, 9], symbol=["circle", "x"]), showlegend=False, hovertemplate="actual vs predicted<extra></extra>")
-    c.plotly_chart(C.style(fig, "Their path (● actual, × predicted)", 380), width="stretch")
+    short_picks = ", ".join(r.split(" (")[0] for r in reg_pick)
+    path_tip = (
+        f"**Turning-point trace:** Plots recent trajectories for **{short_picks}**. "
+        f"Black connectors mark the gap between what actually occurred (**●**) and what the model forecast (**×**), highlighting sudden jumps that outran past trends."
+    )
+    with c:
+        C.chart_card(fig, "Their path (● actual, × predicted)", 380, tip=path_tip, key="err_path")
     st.dataframe(sel.assign(month=sel["month_start"].dt.strftime("%b %Y"))[["region_short", "month", "yoy_all", "pred_yoy", "target_yoy", "error", "p_breach"]]
                  .rename(columns={"region_short": "Region", "month": "Month", "yoy_all": "Inflation then", "pred_yoy": "Predicted next", "target_yoy": "Actual next", "error": "Miss", "p_breach": "Risk >4%"})
                  .round(2).sort_values("Miss", key=abs, ascending=False), width="stretch", hide_index=True)

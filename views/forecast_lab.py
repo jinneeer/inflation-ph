@@ -55,10 +55,20 @@ def render():
         fig.add_scatter(x=sf.index, y=sf["yoy"], mode="lines", line=dict(color=C.VERMIL, width=3, dash="dash"),
                         name=f"What-if: {C.SHORT[grp]} {shock:+d}%", hovertemplate="%{x|%b %Y}: %{y:.1f}%<extra>what-if</extra>")
     fig.update_yaxes(ticksuffix="%", title="% change vs a year earlier")
-    st.plotly_chart(C.style(fig, f"Fan chart from {C.fmt_month(origin)}: {model.upper()} {order}{seasonal if seas else ''}", 480), width="stretch")
-
     sd = ((fc["yoy_hi80"] - fc["yoy_lo80"]) / (2 * 1.2816)).clip(lower=1e-6)
     pb = 1 - norm.cdf((C.TARGET_HI - fc["yoy"]) / sd)
+    fan_parts = [
+        f"**Forecast trajectory:** Starting from **{C.fmt_month(origin)}**, **{model.upper()}** projects **{fc['yoy'].iloc[0]:.1f}%** next month "
+        f"and **{fc['yoy'].iloc[-1]:.1f}%** in **{horizon}** months, with an 80% range of **{fc['yoy_lo80'].iloc[-1]:.1f}% to {fc['yoy_hi80'].iloc[-1]:.1f}%** "
+        f"and a **{100 * pb[-1]:.0f}%** chance of staying above 4%."
+    ]
+    if origin < cpi.index[-1]:
+        fan_parts.append("The green dotted line replays what actually happened after that historical origin.")
+    if shock:
+        fan_parts.append(f"The dashed orange-red path adds a **{shock:+d}%** **{C.SHORT[grp]}** shock from month **{lag}**, shifting inflation by about **{w[grp] / 100 * shock:+.2f} pts**.")
+    C.chart_card(fig, f"Fan chart from {C.fmt_month(origin)}: {model.upper()} {order}{seasonal if seas else ''}", 480,
+                 tip=" ".join(fan_parts), key="fl_fan")
+
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Next month", f"{fc['yoy'].iloc[0]:.1f}%", f"80% range {fc['yoy_lo80'].iloc[0]:.1f}–{fc['yoy_hi80'].iloc[0]:.1f}")
     m2.metric(f"In {horizon} months", f"{fc['yoy'].iloc[-1]:.1f}%", f"80% range {fc['yoy_lo80'].iloc[-1]:.1f}–{fc['yoy_hi80'].iloc[-1]:.1f}", delta_color="off")
@@ -73,7 +83,7 @@ def render():
     bt, _ = C.backtests()
     bt = bt.assign(bucket=pd.cut(bt["h"], [0, 3, 6, 12], labels=["1–3 mo", "4–6 mo", "7–12 mo"]))
     tab = bt.pivot_table(index="bucket", columns="model", values="abs_err", aggfunc="mean", observed=True).round(2)
-    cov = bt.dropna(subset=["in80"]).groupby("model")["in80"].mean().mul(100).round(0)
+    cov = bt.dropna(subset=["in80"]).assign(in80=lambda d: d["in80"].astype(float)).groupby("model")["in80"].mean().mul(100).round(0)
     l, r = st.columns([1.2, 1])
     fig2 = go.Figure()
     for mdl, col in [("carry-forward", C.ORANGE), ("sarima", C.BLUE), ("ets", C.PINK)]:
@@ -81,7 +91,15 @@ def render():
         fig2.add_scatter(x=t.index, y=t.values, mode="lines+markers", name={"carry-forward": "Carry this month forward"}.get(mdl, mdl.upper()),
                          line=dict(color=col, width=2.5), hovertemplate="%{x} mo ahead: miss %{y:.2f} pts<extra></extra>")
     fig2.update_xaxes(title="months ahead"); fig2.update_yaxes(title="average miss (pts of inflation)")
-    l.plotly_chart(C.style(fig2, "Average miss by horizon (origins 2023-10, 2024-10, 2025-10, 2026-04)", 320), width="stretch")
+    bt_mae = bt.groupby("model")["abs_err"].mean()
+    bt_tip = (
+        f"**Horizon accuracy:** Lower lines mean smaller average error across four past forecast origins. "
+        f"Overall 1 to 12 month error averages **{bt_mae.get('carry-forward', float('nan')):.2f} pts** for carry-forward, "
+        f"**{bt_mae.get('sarima', float('nan')):.2f} pts** for SARIMA, and **{bt_mae.get('ets', float('nan')):.2f} pts** for ETS. "
+        f"Real outcomes fell inside the 80% fan **{cov.get('sarima', float('nan')):.0f}%** of the time for SARIMA and **{cov.get('ets', float('nan')):.0f}%** for ETS."
+    )
+    with l:
+        C.chart_card(fig2, "Average miss by horizon (origins 2023-10, 2024-10, 2025-10, 2026-04)", 320, tip=bt_tip, key="fl_bt")
     r.dataframe(tab.rename(columns=str.upper), width="stretch")
     r.caption(f"Share of real outcomes inside the 80% band — SARIMA {cov.get('sarima', float('nan')):.0f}%, ETS {cov.get('ets', float('nan')):.0f}% (target 80%). "
               "**Honest read:** simply carrying this month forward is hard to beat for 1–3 months; the models earn their keep by giving ranges and what-ifs.")

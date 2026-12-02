@@ -25,8 +25,18 @@ def render():
     t1, t2, t3, t4 = st.tabs(["Schema & pipeline", "Data-quality checks", "Query log & latency", "Model card & honesty notes"])
     with t1:
         a, b = st.columns(2)
-        a.subheader("ER diagram"); a.graphviz_chart(ER)
-        b.subheader("ETL pipeline"); b.graphviz_chart(PIPE)
+        with a:
+            C.diagram_card(
+                ER, "ER diagram",
+                "**Warehouse schema:** Star schema linking 28,196 CPI observations and 266 normalized basket weights to conformed region, commodity, and date dimensions, plus offline-scored model outputs.",
+                key="dd_er",
+            )
+        with b:
+            C.diagram_card(
+                PIPE, "ETL pipeline",
+                "**End-to-end flow:** Raw PSA OpenSTAT CSVs are detected by content, shaped into Parquet inside DuckDB, verified by automated SQL gates, fed into offline models, and queried under 1,000 rows per chart.",
+                key="dd_pipe",
+            )
         counts = C.q("Table row counts", """SELECT 'fact_cpi' AS tbl, count(*) AS rows FROM fact_cpi UNION ALL SELECT 'fact_weight', count(*) FROM fact_weight
             UNION ALL SELECT 'dim_region', count(*) FROM dim_region UNION ALL SELECT 'dim_item', count(*) FROM dim_item UNION ALL SELECT 'dim_date', count(*) FROM dim_date
             UNION ALL SELECT 'nowcast_scored', count(*) FROM nowcast_scored""")
